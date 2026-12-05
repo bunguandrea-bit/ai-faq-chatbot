@@ -48,7 +48,16 @@ SELECT * FROM handoff_requests WHERE status = 'open';
 4. Put your public n8n URL in `widget/index.html` (`WEBHOOK`) and paste the widget block into the site theme.
 5. Test: `powershell -File examples/test-chat.ps1 -BaseUrl http://localhost:5678`
 
-Production: put n8n behind an Nginx reverse proxy with HTTPS (Let's Encrypt/certbot) and replace `allowedOrigins: *` on the Webhook node with the shop's domain.
+### Before going live
+The webhook is open on purpose for the local demo: no authentication, `allowedOrigins: *`, no rate limit. Anyone who finds the URL could send messages and spend OpenAI credits. Before a public launch:
+
+1. **HTTPS and a reverse proxy** (Nginx + Let's Encrypt, or Cloudflare) in front of n8n; expose only `/webhook/faq-chat`, not the editor.
+2. **Restrict origins**: replace `allowedOrigins: *` on the Webhook node with the shop's domain.
+3. **Rate limit at the proxy**, per IP (e.g. Nginx `limit_req` around 10 requests/minute) and a cap on message length (already validated in `ValidateInput`).
+4. **Spending cap** on the OpenAI project (monthly budget limit), so abuse can never cost more than a known amount.
+5. **Bot protection** if abuse appears: a Cloudflare Turnstile token checked before the LLM call.
+
+Why not a secret API key in the widget? The widget runs in the customer's browser, so any key in it is public. A header key (n8n *Header Auth*) is the right choice only when the caller is a server, e.g. a backend that forwards messages from WhatsApp or email.
 
 ### API
 `POST /webhook/faq-chat`
@@ -63,7 +72,7 @@ Production: put n8n behind an Nginx reverse proxy with HTTPS (Let's Encrypt/cert
 ## Known limits (MVP)
 - No order lookup (Shopify API is the natural phase 2; needs identity checks before showing order data).
 - Each message is answered on its own: no conversation memory ("and to the UK?" will not work).
-- No rate limiting on the webhook (add it in Nginx or via a bot-protection token before going public).
+- No authentication or rate limiting on the webhook yet: see [Before going live](#before-going-live).
 - The model could in theory add detail that is not in the FAQ; the prompt forbids it and the test suite checks the main cases, but there is no automatic fact check on the reply text.
 - The notification address is hard-coded in the `NotifyTeam` node (and the support address in `ParseAnswer`); move both to environment variables if several shops share one instance.
 - An LLM outage is handled silently (customers get the hand-off message, no alert is sent): watch `daily_resolution`, or add an alert on the fallback branch.
